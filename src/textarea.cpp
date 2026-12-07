@@ -30,32 +30,13 @@ void TextArea::update(const Keyboard &keyboard)
             {
                 if (_cursor.isSelecting())
                 {
-                    // delete selection
-                    if (_cursor.at() > _cursor.atSelect())
-                    {
-                        _data.erase(_cursor.atSelect(), _cursor.at() - _cursor.atSelect());
-                        _cursor.moveAt(std::max(0, _cursor.atSelect()));
-                    }
-                    else if (_cursor.at() < _cursor.atSelect())
-                    {
-                        _data.erase(_cursor.at(), _cursor.atSelect() - _cursor.at());
-                        _cursor.moveAt(std::max(0, _cursor.at()));
-                    }
-                    else
-                    {
-                        // no selection, so delete per character
-                        _cursor.move(CursorDirection::LEFT);
-                        _cursor.moveAt(std::max(0, _cursor.at()));
-                        _data.erase(_cursor.at(), 1);
-                    }
-
-                    _cursor.stopSelect();
-                    _dirty = true;
+                    // delete whole selection
+                    removeSelection();
                 }
                 else if (keyboard.isComboPressed({KEY_LEFT_CONTROL, KEY_BACKSPACE}))
                 {
                     // delete per word
-                    removeWord(CursorDirection::LEFT);
+                    deleteByWord(CursorDirection::LEFT);
                 }
                 else if (_cursor.at() > 0)
                 {
@@ -70,10 +51,12 @@ void TextArea::update(const Keyboard &keyboard)
             {
                 if (_cursor.isSelecting())
                 {
+                    // delete whole selection
+                    removeSelection();
                 }
                 else if (keyboard.isComboPressed({KEY_LEFT_CONTROL, KEY_DELETE}))
                 {
-                    removeWord(CursorDirection::RIGHT);
+                    deleteByWord(CursorDirection::RIGHT);
                 }
                 else if (_cursor.at() < _data.size())
                 {
@@ -194,149 +177,92 @@ void TextArea::setIsFocused(bool isFocused)
     _isFocused = isFocused;
 }
 
-// TODO: remake this method to use same selection logic as moveByWord, maybe refactoring to separate selection and action to reuse logic
-void TextArea::removeWord(CursorDirection direction)
+void TextArea::removeSelection()
 {
-    if (direction == CursorDirection::NONE)
+    // delete selection
+    if (_cursor.at() > _cursor.atSelect())
+    {
+        _data.erase(_cursor.atSelect(), _cursor.at() - _cursor.atSelect());
+        _cursor.moveAt(std::max(0, _cursor.atSelect()));
+    }
+    else if (_cursor.at() < _cursor.atSelect())
+    {
+        _data.erase(_cursor.at(), _cursor.atSelect() - _cursor.at());
+        _cursor.moveAt(std::max(0, _cursor.at()));
+    }
+    else
+    {
+        // no selection, so delete per character
+        _cursor.move(CursorDirection::LEFT);
+        _cursor.moveAt(std::max(0, _cursor.at()));
+        _data.erase(_cursor.at(), 1);
+    }
+
+    _cursor.stopSelect();
+    _dirty = true;
+}
+
+void TextArea::deleteByWord(CursorDirection direction)
+{
+    int current = _cursor.at();
+    int boundary = wordBoundary(direction);
+    int start = std::min(current, boundary);
+    int length = std::max(current, boundary) - start;
+
+    if (length == 0)
     {
         return;
     }
 
-    size_t space = std::string::npos;
-
-    if (direction == CursorDirection::LEFT)
-    {
-        space = _data.substr(0, _cursor.at()).find_last_of(' ');
-    }
-    else if (direction == CursorDirection::RIGHT)
-    {
-        space = _data.substr(_cursor.at()).find_first_of(' ');
-    }
-
-    if (space != std::string::npos)
-    {
-        if (direction == CursorDirection::LEFT)
-        {
-            space = _data.substr(0, _cursor.at() - 1).find_last_of(' ');
-            if (space == std::string::npos)
-            {
-                _data.erase(0, _cursor.at());
-                _cursor.at() = 0;
-                _dirty = true;
-                return;
-            }
-
-            int numberCharsDeleted = _cursor.at() - space - 1;
-            _data.erase(space + 1, numberCharsDeleted);
-            _cursor.at() -= numberCharsDeleted;
-        }
-        if (direction == CursorDirection::RIGHT)
-        {
-            space = _data.find(' ', _cursor.at() + 1);
-            if (space == std::string::npos)
-            {
-                _data.erase(_cursor.at());
-                _dirty = true;
-                return;
-            }
-
-            int numberCharsDeleted = space - _cursor.at();
-            _data.erase(_cursor.at(), numberCharsDeleted);
-        }
-    }
-    else
-    {
-        if (direction == CursorDirection::LEFT)
-        {
-            _data.erase(0, _cursor.at());
-            _cursor.at() = 0;
-        }
-        else if (direction == CursorDirection::RIGHT)
-        {
-            _data.erase(_cursor.at(), _data.size() - _cursor.at());
-        }
-    }
-
+    _data.erase(start, length);
+    _cursor.moveAt(start);
     _dirty = true;
 }
 
 void TextArea::moveByWord(CursorDirection direction)
 {
-    /**
-     * case 1: c is alphanum -> go to end word
-     * case 2: c is punct
-     *         if next character is punct -> go to end of punct word
-     *         if next character is alphanumerical -> go to end of next word
-     * case 3: c is space
-     *         ignore all spaces
-     *         if next character is alphanumerical -> go to end of next word
-     *         else -> go to end of next punct word
-     *
-     * else: c is not handled
-     */
+    _cursor.moveAt(wordBoundary(direction));
+}
 
-    int cursor = _cursor.at();
-    if (direction == CursorDirection::LEFT)
+int TextArea::wordBoundary(CursorDirection direction)
+{
+    if (direction == CursorDirection::NONE)
     {
-        cursor--;
-        if (cursor < 0)
-        {
-            _cursor.moveAt(0);
-            return;
-        }
+        return _cursor.at();
     }
 
     int offset = static_cast<int>(direction);
-    unsigned char character = static_cast<unsigned char>(_data[cursor]);
+    int cursor = _cursor.at();
 
+    if (direction == CursorDirection::LEFT)
+    {
+        --cursor;
+    }
+
+    if (cursor < 0 || cursor >= static_cast<int>(_data.size()))
+    {
+        return direction == CursorDirection::LEFT ? 0 : static_cast<int>(_data.size());
+    }
+
+    unsigned char character = static_cast<unsigned char>(_data[cursor]);
     if (std::isalnum(character))
     {
         cursor += offset;
-        if (cursor < 0)
-        {
-            _cursor.moveAt(0);
-            return;
-        }
 
-        cursor = moveWhile(cursor, offset, [](unsigned char ch)
-                           { return std::isalnum(ch); });
-    }
-    else if (std::ispunct(character))
-    {
-        cursor += offset;
-        if (cursor < 0)
-        {
-            _cursor.moveAt(0);
-            return;
-        }
-
-        if (std::isalnum(character))
+        if (cursor >= 0 && cursor < static_cast<int>(_data.size()))
         {
             cursor = moveWhile(cursor, offset, [](unsigned char ch)
                                { return std::isalnum(ch); });
         }
-        else
-        {
-            cursor = moveWhile(cursor, offset, [](unsigned char ch)
-                               { return std::ispunct(ch); });
-        }
     }
-    else if (std::isspace(character))
+    else if (std::ispunct(character))
     {
         cursor += offset;
-        if (cursor < 0)
-        {
-            _cursor.moveAt(0);
-            return;
-        }
 
-        cursor = moveWhile(cursor, offset, [](unsigned char ch)
-                           { return std::isspace(ch); });
-
-        if (cursor >= 0 || cursor < static_cast<int>(_data.size()))
+        if (cursor >= 0 && cursor < static_cast<int>(_data.size()))
         {
-            // note: I wonder if the cursor should only traverse space characters instead of traversing the next word also
-            if (std::isalnum(_data[cursor]))
+            unsigned char nextCharacter = static_cast<unsigned char>(_data[cursor]);
+            if (std::isalnum(nextCharacter))
             {
                 cursor = moveWhile(cursor, offset, [](unsigned char ch)
                                    { return std::isalnum(ch); });
@@ -348,23 +274,42 @@ void TextArea::moveByWord(CursorDirection direction)
             }
         }
     }
+    else if (std::isspace(character))
+    {
+        cursor += offset;
+
+        if (cursor >= 0 && cursor < static_cast<int>(_data.size()))
+        {
+            cursor = moveWhile(cursor, offset, [](unsigned char ch)
+                               { return std::isspace(ch); });
+
+            if (cursor >= 0 && cursor < static_cast<int>(_data.size()))
+            {
+                unsigned char nextCharacter = static_cast<unsigned char>(_data[cursor]);
+
+                if (std::isalnum(nextCharacter))
+                {
+                    cursor = moveWhile(cursor, offset, [](unsigned char ch)
+                                       { return std::isalnum(ch); });
+                }
+                else
+                {
+                    cursor = moveWhile(cursor, offset, [](unsigned char ch)
+                                       { return std::ispunct(ch); });
+                }
+            }
+        }
+    }
     else
     {
-        // unknown character so only move by one character
         cursor += offset;
     }
 
-    offset = std::min(std::max(0, cursor), (int)_data.size());
-
-    if (direction == CursorDirection::RIGHT)
+    if (direction == CursorDirection::LEFT)
     {
-        _cursor.moveAt(offset);
+        ++cursor;
     }
-    else if (direction == CursorDirection::LEFT)
-    {
-        // left needs one increment to be at the beginning of the word
-        _cursor.moveAt(offset ? offset + 1 : 0);
-    }
+    return std::min(std::max(0, cursor), static_cast<int>(_data.size()));
 }
 
 int TextArea::moveWhile(int cursor, int offset, auto predicate)

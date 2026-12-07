@@ -25,8 +25,10 @@ public:
     void setIsFocused(bool isFocused);
 
 private:
-    void removeWord(CursorDirection direction);
+    void removeSelection();
+    void deleteByWord(CursorDirection direction);
     void moveByWord(CursorDirection direction);
+    int wordBoundary(CursorDirection direction);
     int moveWhile(int cursor, int offset, auto predicate);
 
     std::string _data;
