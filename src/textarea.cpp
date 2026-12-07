@@ -169,7 +169,8 @@ void TextArea::render()
 {
     _cursor.render();
 
-    DrawText(_data.c_str(), position.x, position.y, _fontsize, BLACK);
+    // TODO: make configurable font color
+    DrawText(_data.c_str(), position.x, position.y, _fontsize, LIGHT_GRAY);
 }
 
 void TextArea::setIsFocused(bool isFocused)

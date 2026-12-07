@@ -18,11 +18,11 @@ int main(int argc, char const *argv[])
     textarea->size = Vector2(600, 450);
 
     std::unique_ptr<Panel> left = std::make_unique<Panel>("Left panel", Direction::VERTICAL);
-    left->setBgColor(BLUE_POWDER_DARKER);
+    left->setBgColor(LIGHTER_DARK_GRAY);
     left->setSize(200, 450);
 
     std::unique_ptr<Panel> right = std::make_unique<Panel>("Right panel", Direction::VERTICAL);
-    right->setBgColor(BLUE_POWDER);
+    right->setBgColor(DARK_GRAY);
     right->setSize(600, 450);
     right->setPadding({ 15, 15 });
     right->add(std::move(textarea));
